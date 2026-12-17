@@ -66,6 +66,11 @@ public sealed class AppSettings
 
     public uint HotkeyVirtualKey { get; set; } = HotkeyDefinition.Default.VirtualKey;
 
+    // Absent in older files. Zeroes leave the optional second slot empty.
+    public uint SecondaryHotkeyModifiers { get; set; }
+    public uint SecondaryHotkeyVirtualKey { get; set; }
+    public uint SecondaryGamepadButtons { get; set; }
+
     public DisplayTargetMode DisplayTargetMode { get; set; } = DisplayTargetMode.AllDisplays;
 
     /// <summary>Device names (<c>\\.\DISPLAY1</c>) of the monitors to blank in <see cref="DisplayTargetMode.SelectedDisplays"/>.</summary>
@@ -122,6 +127,18 @@ public sealed class AppSettings
         HotkeyVirtualKey = hotkey.VirtualKey;
     }
 
+    public HotkeyDefinition GetSecondaryHotkey() => SecondaryGamepadButtons != 0
+        ? HotkeyDefinition.FromGamepad((GamepadButtons)SecondaryGamepadButtons)
+        : new HotkeyDefinition((HotkeyModifiers)SecondaryHotkeyModifiers, SecondaryHotkeyVirtualKey);
+
+    public void SetSecondaryHotkey(HotkeyDefinition hotkey)
+    {
+        ArgumentNullException.ThrowIfNull(hotkey);
+        SecondaryHotkeyModifiers = (uint)hotkey.Modifiers;
+        SecondaryHotkeyVirtualKey = hotkey.VirtualKey;
+        SecondaryGamepadButtons = (uint)hotkey.Buttons;
+    }
+
     public DismissTriggers GetDismissTriggers()
     {
         DismissTriggers triggers = DismissTriggers.None;
@@ -155,6 +172,8 @@ public sealed class AppSettings
         // the app with no way to toggle; fall back to the shipped default.
         HotkeyDefinition hotkey = GetHotkey();
         SetHotkey(hotkey.IsSet ? hotkey : HotkeyDefinition.Default);
+        HotkeyDefinition secondary = GetSecondaryHotkey();
+        SetSecondaryHotkey(secondary.Equals(GetHotkey()) ? HotkeyDefinition.None : secondary);
 
         if (!Enum.IsDefined(DisplayTargetMode))
             DisplayTargetMode = DisplayTargetMode.AllDisplays;

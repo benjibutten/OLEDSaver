@@ -17,13 +17,7 @@ public enum HotkeyModifiers : uint
 }
 
 /// <summary>
-/// One global hotkey: a key plus any combination of Ctrl / Alt / Shift / Win.
-///
-/// A pure value type with no interop, so recording, describing and round-tripping
-/// combinations are all unit testable. The blackout is a toggle rather than
-/// something you hold, which is why this models a RegisterHotKey combination
-/// (StreamDecky's <c>InputHotkey</c> models a held trigger instead, and cannot
-/// express "Ctrl + Alt + B").
+/// A keyboard combination for RegisterHotKey or a set of buttons on one gamepad.
 /// </summary>
 public sealed class HotkeyDefinition : IEquatable<HotkeyDefinition>
 {
@@ -32,6 +26,14 @@ public sealed class HotkeyDefinition : IEquatable<HotkeyDefinition>
     private const uint VkMenu = 0x12;
     private const uint VkLWin = 0x5B;
     private const uint VkRWin = 0x5C;
+
+    internal const GamepadButtons DigitalButtons = (GamepadButtons)0xF3FF;
+    private const GamepadButtons AllButtons = DigitalButtons | GamepadButtons.LT | GamepadButtons.RT;
+
+    public static HotkeyDefinition FromGamepad(GamepadButtons buttons) =>
+        buttons == GamepadButtons.None || (buttons & ~AllButtons) != 0
+            ? None
+            : new HotkeyDefinition(HotkeyModifiers.None, 0) { Buttons = buttons };
 
     public HotkeyDefinition(HotkeyModifiers modifiers, uint virtualKey)
     {
@@ -54,14 +56,18 @@ public sealed class HotkeyDefinition : IEquatable<HotkeyDefinition>
 
     public uint VirtualKey { get; }
 
-    public bool IsSet => VirtualKey != 0;
+    public GamepadButtons Buttons { get; private init; }
+
+    public bool IsGamepad => Buttons != GamepadButtons.None;
+
+    public bool IsSet => VirtualKey != 0 || IsGamepad;
 
     /// <summary>
     /// True when the combination is a bare key with no modifier. Registering one
     /// still works, but it takes that key away from every other application for
     /// as long as the app runs, so the UI warns about it.
     /// </summary>
-    public bool HasNoModifier => IsSet && Modifiers == HotkeyModifiers.None;
+    public bool HasNoModifier => VirtualKey != 0 && Modifiers == HotkeyModifiers.None;
 
     public string DisplayText => Describe();
 
@@ -96,6 +102,9 @@ public sealed class HotkeyDefinition : IEquatable<HotkeyDefinition>
     {
         if (!IsSet)
             return "Not set";
+
+        if (IsGamepad)
+            return "Gamepad · " + Buttons.ToString().Replace(", ", " + ");
 
         var builder = new StringBuilder();
         if (Modifiers.HasFlag(HotkeyModifiers.Control))
@@ -171,11 +180,11 @@ public sealed class HotkeyDefinition : IEquatable<HotkeyDefinition>
     }
 
     public bool Equals(HotkeyDefinition? other) =>
-        other != null && other.Modifiers == Modifiers && other.VirtualKey == VirtualKey;
+        other != null && other.Modifiers == Modifiers && other.VirtualKey == VirtualKey && other.Buttons == Buttons;
 
     public override bool Equals(object? obj) => Equals(obj as HotkeyDefinition);
 
-    public override int GetHashCode() => HashCode.Combine(Modifiers, VirtualKey);
+    public override int GetHashCode() => HashCode.Combine(Modifiers, VirtualKey, Buttons);
 
     public override string ToString() => DisplayText;
 }

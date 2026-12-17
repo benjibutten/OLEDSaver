@@ -16,18 +16,20 @@ public static class IdleBlackoutEvaluator
     /// input for two hours, and blanking the screen then is the one behaviour
     /// users hate most about idle screen blanking.
     /// </param>
+    /// <param name="sinceGamepadHotkey">Elapsed time since the last XInput toggle, if any.</param>
     public static bool ShouldBlackout(
         bool isEnabled,
         TimeSpan idleDuration,
         TimeSpan threshold,
         bool isBlackoutActive,
         bool skipWhenFullscreen,
-        bool isForegroundFullscreen)
+        bool isForegroundFullscreen,
+        TimeSpan? sinceGamepadHotkey = null)
     {
         if (!isEnabled || isBlackoutActive)
             return false;
 
-        if (threshold <= TimeSpan.Zero || idleDuration < threshold)
+        if (threshold <= TimeSpan.Zero || idleDuration < threshold || sinceGamepadHotkey < threshold)
             return false;
 
         if (skipWhenFullscreen && isForegroundFullscreen)

@@ -151,6 +151,14 @@ public class RawInputHotkeyMatcherTests
     }
 
     [Fact]
+    public void Two_remapped_presses_without_raw_input_both_toggle()
+    {
+        var matcher = CreateMatcher();
+        Assert.True(matcher.TryHandleHotkeyMessage());
+        Assert.True(matcher.TryHandleHotkeyMessage());
+    }
+
+    [Fact]
     public void A_missed_key_up_does_not_disable_the_raw_input_path_for_good()
     {
         // A session lock, the secure desktop or a game grabbing the device can

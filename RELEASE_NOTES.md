@@ -2,6 +2,10 @@
 
 <!-- Update this list together with user-visible changes under src/. -->
 
+- Add an optional secondary shortcut in **Hotkeys**. Record another keyboard
+  combination or press and release buttons together on an XInput gamepad.
+  Existing keyboard shortcuts stay in place. Steam Input can also send the
+  secondary keyboard shortcut when its gamepad is visible only to a game.
 - OLED Saver installs itself: open the exe from the extracted zip and accept the
   offer, and it moves into Program Files and starts as administrator at every
   logon, so the hotkey also works while an elevated program or game has focus.

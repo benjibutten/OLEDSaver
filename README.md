@@ -14,9 +14,9 @@ Built with .NET 10 and WPF, and modelled on the input and startup handling in
   `#FF000000`. No transparency, no rounded corners, no drop shadow, no cursor —
   nothing that would light a pixel. Verified with a screen capture: every sampled
   pixel reads 0, including over the taskbar.
-- **A global hotkey with modifiers.** `Ctrl + Alt + B` out of the box, and any
-  combination of Ctrl / Alt / Shift / Win plus a key can be recorded in its place.
-  The same combination turns the blackout back off.
+- **Two global shortcuts.** The primary keyboard shortcut defaults to
+  `Ctrl + Alt + B`. Add an optional second keyboard shortcut or XInput gamepad
+  combination. Either shortcut toggles the blackout.
 - **Works while a game has focus.** Some games register raw input with
   `RIDEV_NOHOTKEYS`, which suppresses `WM_HOTKEY` delivery. A raw-input keyboard
   sink runs alongside `RegisterHotKey` as a fallback, and the two deduplicate so a
@@ -67,6 +67,26 @@ Settings live in `%LocalAppData%\OLEDSaver\settings.json` and the log in
 `%LocalAppData%\OLEDSaver\logs\oledsaver.log`. Both are reachable from the buttons
 at the bottom of the settings window.
 
+## Gamepads and Steam Controller
+
+Under **Hotkeys**, choose **Record** on the secondary row. Hold the buttons
+together on one controller, then release them. Try **Back + Start** to avoid
+blanking the screen during ordinary play. Games still receive those buttons.
+Press **Esc** to cancel recording or **Clear** to remove the secondary shortcut.
+
+OLED Saver watches up to four [XInput controllers](https://learn.microsoft.com/en-us/windows/win32/xinput/getting-started-with-xinput)
+while a gamepad shortcut is set or being recorded. It accepts the D-pad,
+face buttons, shoulders, stick clicks, Start, Back and triggers. Stick movement
+and the Guide button are ignored.
+
+**Steam Controller.** If OLED Saver reports no XInput controller while recording,
+[Steam's emulated gamepad](https://partner.steamgames.com/doc/features/steam_controller/steam_input_gamepad_emulation_bestpractices)
+may be visible only inside the game. Record a keyboard shortcut such as
+`Ctrl + Shift + F10` on the secondary row, then assign that shortcut to a
+controller button in [Steam Input](https://partner.steamgames.com/doc/features/steam_controller/legacy_mode).
+Use the same mapping in the desktop layout and in the games where you want
+it to work. This also works for other controllers with keyboard mapping.
+
 ## Things worth knowing
 
 **Mouse movement is not a dismissal trigger by default.** Plenty of machines
@@ -76,7 +96,8 @@ blackout would lift a second after every press. A key or a click is an
 unambiguous "I'm back"; drifting is not. Turn it on in **Coming back** if your
 mouse is quiet, and raise the distance threshold if it is only nearly quiet.
 
-**The idle blackout uses Windows' own idle timer** (`GetLastInputInfo`), so
+**The idle blackout uses Windows' own idle timer** (`GetLastInputInfo`).
+Using the XInput shortcut also restarts OLED Saver's idle countdown. Otherwise,
 anything that reports input keeps it at zero — the same devices as above. On a PC
 like that the feature never triggers and the hotkey is the way to do it. Every
 blackout and every dismissal is written to the log with its reason, which is the

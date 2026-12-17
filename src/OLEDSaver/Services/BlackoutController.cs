@@ -11,7 +11,9 @@ namespace OLEDSaver.Services;
 /// <summary>The settings the blackout reads. Implemented by the view model.</summary>
 public interface IBlackoutOptions
 {
-    HotkeyDefinition Hotkey { get; }
+    string ActiveHotkeyText { get; }
+
+    bool IsHotkeyKey(uint key);
 
     DismissTriggers DismissTriggers { get; }
 
@@ -590,9 +592,9 @@ public sealed class BlackoutController : IDisposable
 
     private string BuildHintText()
     {
-        HotkeyDefinition hotkey = _options.Hotkey;
-        string keyLine = hotkey.IsSet
-            ? $"Press Esc or {hotkey.DisplayText} to return"
+        string hotkeys = _options.ActiveHotkeyText;
+        string keyLine = hotkeys.Length > 0
+            ? $"Press Esc or {hotkeys} to return"
             : "Press Esc to return";
 
         if (_options.DismissTriggers.HasFlag(DismissTriggers.MouseMove))
@@ -606,7 +608,7 @@ public sealed class BlackoutController : IDisposable
         // The hotkey's own key belongs to the hotkey paths (WM_HOTKEY and the
         // raw-input matcher). Counting it as ordinary input here would dismiss the
         // blackout a moment before the hotkey toggled it back on.
-        if (e.VirtualKey == _options.Hotkey.VirtualKey)
+        if (_options.IsHotkeyKey(e.VirtualKey))
             return;
 
         HandleKeyEvent(e.VirtualKey, e.IsKeyDown);

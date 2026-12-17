@@ -23,11 +23,13 @@ namespace OLEDSaver;
 /// </summary>
 public partial class MainWindow : Window
 {
-    private const int HotkeyId = 9100;
+    private const int PrimaryId = 9100;
+    private const int SecondaryId = 9101;
 
     private readonly MainViewModel _viewModel = new();
-    private readonly HotkeyRegistrationController _hotkeyController = new();
-    private readonly RawInputHotkeyMatcher _rawInputHotkeyMatcher = new();
+    private readonly HotkeyRegistrationController _primary = new(PrimaryId);
+    private readonly HotkeyRegistrationController _secondary = new(SecondaryId);
+    private readonly GamepadWatcher _gamepad;
     private readonly StartupRegistrySyncService _startupRegistrySyncService = new();
     private readonly StartupTaskService _startupTaskService = new();
     private readonly BlackoutController _blackoutController;
@@ -38,10 +40,6 @@ public partial class MainWindow : Window
     private System.Windows.Forms.NotifyIcon? _trayIcon;
     private System.Drawing.Icon? _trayIconImage;
 
-    // The raw-input fallback only runs when we actually own the hotkey via
-    // RegisterHotKey; otherwise it would bypass another app's ownership of the
-    // same combination and both apps would react to it.
-    private bool _globalHotkeyRegistered;
     private bool _rawInputSinkRegistered;
     private bool _isExiting;
     private bool _isTornDown;
@@ -61,6 +59,7 @@ public partial class MainWindow : Window
 
         _blackoutController = new BlackoutController(_viewModel, () => new WindowInteropHelper(this).Handle);
         _blackoutController.ActiveChanged += OnBlackoutActiveChanged;
+        _gamepad = new GamepadWatcher(Dispatcher, OnGamepadPress, _viewModel.SetGamepadConnected);
 
         _idleBlackoutWatcher = new IdleBlackoutWatcher(
             _viewModel,
@@ -89,7 +88,7 @@ public partial class MainWindow : Window
         // stole focus from the overlay.
         _rawInputSinkRegistered = RawInputInterop.RegisterKeyboardSink(hwnd);
 
-        ApplyHotkey();
+        ApplyHotkeys();
         _idleBlackoutWatcher.Sync();
 
         if (_startHiddenInTray)
@@ -104,41 +103,65 @@ public partial class MainWindow : Window
 
     // ------------------------------------------------------------------ hotkey
 
-    private void ApplyHotkey()
+    private void ApplyHotkeys()
     {
-        if (_hwndSource == null)
+        if (_hwndSource == null || _isTornDown)
             return;
 
-        HotkeyDefinition hotkey = _viewModel.Hotkey;
+        HotkeyDefinition primary = _viewModel.Hotkey;
+        HotkeyDefinition secondary = _viewModel.SecondaryHotkey;
+        IReadOnlyList<uint> modifiers = RawInputInterop.GetPressedModifierVirtualKeys();
+        _primary.Configure(this, primary, modifiers, RawInputInterop.IsKeyPressed(primary.VirtualKey));
+        _secondary.Configure(this, secondary, modifiers, RawInputInterop.IsKeyPressed(secondary.VirtualKey));
+        _viewModel.SetRegistrationState(_primary.IsRegistered, _secondary.IsRegistered);
 
-        _globalHotkeyRegistered = _hotkeyController.ReRegister(this, HotkeyId, hotkey);
-        _viewModel.IsHotkeyRegistered = !hotkey.IsSet || _globalHotkeyRegistered;
+        if (secondary.IsGamepad)
+            _gamepad.Start(secondary.Buttons);
+        else
+            _gamepad.Stop();
+    }
 
-        // Seeded with what is held right now: the user is still pressing the
-        // combination they just recorded, and its key-down must not count.
-        _rawInputHotkeyMatcher.Configure(
-            hotkey,
-            RawInputInterop.GetPressedModifierVirtualKeys(),
-            RawInputInterop.IsKeyPressed(hotkey.VirtualKey));
+    private void SuspendHotkeys()
+    {
+        _primary.Unregister(this);
+        _secondary.Unregister(this);
+        _gamepad.Stop();
     }
 
     private void RecordHotkey_Click(object sender, RoutedEventArgs e)
     {
-        if (_viewModel.IsRecordingHotkey)
+        RecordingSlot target = sender == SecondaryRecordButton ? RecordingSlot.Secondary : RecordingSlot.Primary;
+        if (_viewModel.Recording == target)
         {
             StopRecordingHotkey();
             return;
         }
 
-        _viewModel.IsRecordingHotkey = true;
-
-        // Released while recording, so pressing the current combination records it
-        // again instead of blanking the screen mid-recording.
-        _hotkeyController.Unregister(this, HotkeyId);
-        _globalHotkeyRegistered = false;
+        // Neither binding should toggle while the other one is being recorded.
+        SuspendHotkeys();
+        _viewModel.Recording = target;
+        if (target == RecordingSlot.Secondary)
+            _gamepad.Start(GamepadButtons.None);
 
         Keyboard.ClearFocus();
         Focus();
+    }
+
+    private void ClearSecondary_Click(object sender, RoutedEventArgs e)
+    {
+        _viewModel.ClearSecondaryHotkey();
+        StopRecordingHotkey();
+    }
+
+    private void OnGamepadPress(GamepadButtons buttons)
+    {
+        if (!_viewModel.IsRecordingHotkey)
+        {
+            _idleBlackoutWatcher.OnGamepadHotkey();
+            _blackoutController.Toggle(BlackoutTrigger.Hotkey);
+        }
+        else if (_viewModel.TryRecord(HotkeyDefinition.FromGamepad(buttons)))
+            StopRecordingHotkey();
     }
 
     private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -157,25 +180,15 @@ public partial class MainWindow : Window
             return;
         }
 
-        uint virtualKey = (uint)KeyInterop.VirtualKeyFromKey(key);
-
-        // Keep listening while only modifiers are down — the user is on their way
-        // to "Ctrl + Alt + B", not asking to bind Ctrl.
-        if (virtualKey == 0 || HotkeyDefinition.IsModifierKey(virtualKey))
-            return;
-
-        var recorded = new HotkeyDefinition(HotkeyDefinition.FromWpfModifiers(Keyboard.Modifiers), virtualKey);
-        if (!recorded.IsSet)
-            return;
-
-        _viewModel.Hotkey = recorded;
-        StopRecordingHotkey();
+        // Modifier-only presses are ignored while the user builds the chord.
+        if (!e.IsRepeat && _viewModel.TryRecord(HotkeyDefinition.FromKey(key, Keyboard.Modifiers)))
+            StopRecordingHotkey();
     }
 
     private void StopRecordingHotkey()
     {
-        _viewModel.IsRecordingHotkey = false;
-        ApplyHotkey();
+        _viewModel.Recording = RecordingSlot.None;
+        ApplyHotkeys();
     }
 
     protected override void OnDeactivated(EventArgs e)
@@ -192,12 +205,6 @@ public partial class MainWindow : Window
     {
         switch (e.PropertyName)
         {
-            case nameof(MainViewModel.Hotkey):
-                // While recording, StopRecordingHotkey owns re-registration.
-                if (!_viewModel.IsRecordingHotkey)
-                    ApplyHotkey();
-                break;
-
             case nameof(MainViewModel.StartWithWindows):
                 SyncStartWithWindows();
                 break;
@@ -212,15 +219,10 @@ public partial class MainWindow : Window
     {
         switch (msg)
         {
-            case NativeInterop.WM_HOTKEY when wParam.ToInt32() == HotkeyId:
-                if (!_viewModel.IsRecordingHotkey)
-                {
-                    // The raw-input path may already have toggled for this physical
-                    // press; the matcher claims each press exactly once. Without a
-                    // working sink there is no duplicate source, so toggle directly.
-                    if (!_rawInputSinkRegistered || _rawInputHotkeyMatcher.TryHandleHotkeyMessage())
-                        _blackoutController.Toggle(BlackoutTrigger.Hotkey);
-                }
+            case NativeInterop.WM_HOTKEY when wParam.ToInt32() is PrimaryId or SecondaryId:
+                var slot = wParam.ToInt32() == PrimaryId ? _primary : _secondary;
+                if (slot.HandleMessage(_rawInputSinkRegistered))
+                    _blackoutController.Toggle(BlackoutTrigger.Hotkey);
 
                 handled = true;
                 break;
@@ -246,15 +248,11 @@ public partial class MainWindow : Window
     {
         if (RawInputInterop.TryGetKeyboardEvent(lParam, out RawKeyboardEvent keyboardEvent))
         {
-            // Only act on the hotkey here when we own it via RegisterHotKey. If
-            // another app owns the combination, registration failed and reacting
-            // anyway would ignore that ownership.
-            bool hotkeyPressed = _rawInputHotkeyMatcher.ProcessKeyEvent(keyboardEvent.VirtualKey, keyboardEvent.IsKeyDown);
-
-            // The hotkey takes precedence over dismissal: this press means
-            // "toggle", and letting it also count as ordinary input would switch
-            // the blackout off and immediately back on.
-            if (hotkeyPressed && _globalHotkeyRegistered && !_viewModel.IsRecordingHotkey)
+            // Feed both matchers even if one claims the press. The other may
+            // use the same key with different modifiers and needs every release.
+            bool primary = _primary.ProcessKeyEvent(keyboardEvent.VirtualKey, keyboardEvent.IsKeyDown);
+            bool secondary = _secondary.ProcessKeyEvent(keyboardEvent.VirtualKey, keyboardEvent.IsKeyDown);
+            if (primary || secondary)
             {
                 _blackoutController.Toggle(BlackoutTrigger.Hotkey);
                 return;
@@ -528,7 +526,7 @@ public partial class MainWindow : Window
         _idleBlackoutWatcher.Dispose();
         _blackoutController.Dispose();
 
-        _hotkeyController.Unregister(this, HotkeyId);
+        SuspendHotkeys();
         RawInputInterop.UnregisterKeyboardSink();
         _hwndSource?.RemoveHook(WndProc);
 

@@ -158,7 +158,10 @@ public sealed class RawInputHotkeyMatcher
     {
         DateTime now = _clock();
 
-        if (_currentPressHandled && !IsPressStateStale(now))
+        // Steam Input can send a keyboard shortcut without any raw down/up
+        // events. MOD_NOREPEAT already separates those messages by press.
+        // Only a raw down can make this message a duplicate.
+        if (_currentPressHandled && _hotkeyKeyHeld && !IsPressStateStale(now))
             return false;
 
         _hotkeyKeyHeld = false;
