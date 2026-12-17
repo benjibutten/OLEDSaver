@@ -1,6 +1,7 @@
 <Window x:Class="OLEDSaver.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:OLEDSaver.ViewModels"
         Title="OLED Saver"
         Width="540" Height="780"
         MinWidth="460" MinHeight="480"
@@ -24,7 +25,9 @@
              same cue StreamDecky uses for the same job. -->
         <Style x:Key="RecordButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
             <Setter Property="Content" Value="Record"/>
-            <Setter Property="MinWidth" Value="86"/>
+            <Setter Property="MinWidth" Value="72"/>
+            <Setter Property="Padding" Value="10,9"/>
+            <EventSetter Event="Click" Handler="RecordHotkey_Click"/>
         </Style>
         <Style x:Key="HotkeyField" TargetType="Border">
             <Setter Property="Background" Value="#FF17171F"/>
@@ -52,6 +55,27 @@
         <Style x:Key="SecondaryRecord" TargetType="Button" BasedOn="{StaticResource RecordButton}">
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Recording}" Value="Secondary">
+                    <Setter Property="Content" Value="Cancel"/>
+                    <Setter Property="Background" Value="#FF5A2727"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="GripButton" TargetType="Button" BasedOn="{StaticResource RecordButton}">
+            <Setter Property="Content" Value="Steam grips"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="ToolTip" Value="Record L4, R4, L5 or R5 directly on a Steam Controller (2026)"/>
+        </Style>
+        <Style x:Key="PrimaryGrips" TargetType="Button" BasedOn="{StaticResource GripButton}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Recording}" Value="PrimaryGrips">
+                    <Setter Property="Content" Value="Cancel"/>
+                    <Setter Property="Background" Value="#FF5A2727"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SecondaryGrips" TargetType="Button" BasedOn="{StaticResource GripButton}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Recording}" Value="SecondaryGrips">
                     <Setter Property="Content" Value="Cancel"/>
                     <Setter Property="Background" Value="#FF5A2727"/>
                 </DataTrigger>
@@ -130,21 +154,25 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionHeader}" Text="HOTKEYS"/>
 
-                        <TextBlock Style="{StaticResource SettingHint}" Text="Primary · Keyboard" Margin="0,0,0,4"/>
+                        <TextBlock Style="{StaticResource SettingHint}" Text="Primary" Margin="0,0,0,4"/>
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryRecord}"
-                                    AutomationProperties.Name="Record primary hotkey" Click="RecordHotkey_Click"/>
+                                    AutomationProperties.Name="Record primary hotkey" Tag="{x:Static vm:RecordingSlot.Primary}"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryGrips}"
+                                    AutomationProperties.Name="Record primary Steam grips" Tag="{x:Static vm:RecordingSlot.PrimaryGrips}"/>
                             <Border Style="{StaticResource HotkeyField}">
                                 <TextBlock Style="{StaticResource HotkeyText}" Text="{Binding Hotkey.DisplayText}"/>
                             </Border>
                         </DockPanel>
 
                         <TextBlock Style="{StaticResource SettingHint}" Margin="0,10,0,4"
-                                   Text="Secondary · Keyboard or XInput gamepad"/>
+                                   Text="Secondary · Optional"/>
                         <DockPanel Margin="0,0,0,8">
-                            <Button x:Name="SecondaryRecordButton" DockPanel.Dock="Right"
-                                    Style="{StaticResource SecondaryRecord}" Click="RecordHotkey_Click"
+                            <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryRecord}"
+                                    Tag="{x:Static vm:RecordingSlot.Secondary}"
                                     AutomationProperties.Name="Record secondary hotkey"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryGrips}"
+                                    AutomationProperties.Name="Record secondary Steam grips" Tag="{x:Static vm:RecordingSlot.SecondaryGrips}"/>
                             <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}"
                                     Margin="0,0,8,0" Padding="10,7" Content="Clear"
                                     AutomationProperties.Name="Clear secondary hotkey"
@@ -155,7 +183,7 @@
                         </DockPanel>
 
                         <TextBlock Style="{StaticResource SettingHint}" Margin="0"
-                                   Text="Choose Record, then press a keyboard shortcut or hold and release gamepad buttons together. Esc cancels. Either shortcut toggles the blackout."/>
+                                   Text="Record accepts a keyboard shortcut or XInput buttons. Steam grips reads the rear buttons directly. Hold the buttons together, then release. Esc cancels."/>
                         <TextBlock Text="{Binding HotkeyWarning}" Foreground="{StaticResource WarningBrush}"
                                    FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0">
                             <TextBlock.Style>

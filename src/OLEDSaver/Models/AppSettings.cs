@@ -66,6 +66,8 @@ public sealed class AppSettings
 
     public uint HotkeyVirtualKey { get; set; } = HotkeyDefinition.Default.VirtualKey;
 
+    public uint HotkeyGamepadButtons { get; set; }
+
     // Absent in older files. Zeroes leave the optional second slot empty.
     public uint SecondaryHotkeyModifiers { get; set; }
     public uint SecondaryHotkeyVirtualKey { get; set; }
@@ -118,13 +120,16 @@ public sealed class AppSettings
     /// </summary>
     public bool SkipIdleBlackoutWhenFullscreen { get; set; } = true;
 
-    public HotkeyDefinition GetHotkey() => new((HotkeyModifiers)HotkeyModifiers, HotkeyVirtualKey);
+    public HotkeyDefinition GetHotkey() => HotkeyGamepadButtons != 0
+        ? HotkeyDefinition.FromGamepad((GamepadButtons)HotkeyGamepadButtons)
+        : new HotkeyDefinition((HotkeyModifiers)HotkeyModifiers, HotkeyVirtualKey);
 
     public void SetHotkey(HotkeyDefinition hotkey)
     {
         ArgumentNullException.ThrowIfNull(hotkey);
         HotkeyModifiers = (uint)hotkey.Modifiers;
         HotkeyVirtualKey = hotkey.VirtualKey;
+        HotkeyGamepadButtons = (uint)hotkey.Buttons;
     }
 
     public HotkeyDefinition GetSecondaryHotkey() => SecondaryGamepadButtons != 0
@@ -173,7 +178,7 @@ public sealed class AppSettings
         HotkeyDefinition hotkey = GetHotkey();
         SetHotkey(hotkey.IsSet ? hotkey : HotkeyDefinition.Default);
         HotkeyDefinition secondary = GetSecondaryHotkey();
-        SetSecondaryHotkey(secondary.Equals(GetHotkey()) ? HotkeyDefinition.None : secondary);
+        SetSecondaryHotkey(secondary.ConflictsWith(GetHotkey()) ? HotkeyDefinition.None : secondary);
 
         if (!Enum.IsDefined(DisplayTargetMode))
             DisplayTargetMode = DisplayTargetMode.AllDisplays;

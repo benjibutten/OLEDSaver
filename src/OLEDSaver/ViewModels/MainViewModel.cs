@@ -9,7 +9,7 @@ using OLEDSaver.Services;
 
 namespace OLEDSaver.ViewModels;
 
-public enum RecordingSlot { None, Primary, Secondary }
+public enum RecordingSlot { None, Primary, Secondary, PrimaryGrips, SecondaryGrips }
 
 /// <summary>
 /// The single view model behind the settings window. It also serves as the
@@ -33,6 +33,7 @@ public sealed class MainViewModel : ObservableObject, IBlackoutOptions, IIdleBla
     private bool _primaryRegistered;
     private bool _secondaryRegistered;
     private bool? _gamepadConnected;
+    private bool? _steamConnected;
     private bool _duplicate;
     private bool _disposed;
 
@@ -74,17 +75,15 @@ public sealed class MainViewModel : ObservableObject, IBlackoutOptions, IIdleBla
     }
 
     public bool IsRecordingHotkey => Recording != RecordingSlot.None;
+    public bool IsRecordingGrips => Recording is RecordingSlot.PrimaryGrips or RecordingSlot.SecondaryGrips;
 
     public bool TryRecord(HotkeyDefinition value)
     {
-        if (!IsRecordingHotkey || !value.IsSet)
+        if (!IsRecordingHotkey || !value.IsSet || IsRecordingGrips != value.IsSteamGrip)
             return false;
 
-        bool primary = Recording == RecordingSlot.Primary;
-        if (primary && value.IsGamepad)
-            return false;
-
-        if (value.Equals(primary ? SecondaryHotkey : Hotkey))
+        bool primary = Recording is RecordingSlot.Primary or RecordingSlot.PrimaryGrips;
+        if (value.ConflictsWith(primary ? SecondaryHotkey : Hotkey))
         {
             _duplicate = true;
             OnPropertyChanged(nameof(HotkeyWarning));
@@ -113,6 +112,7 @@ public sealed class MainViewModel : ObservableObject, IBlackoutOptions, IIdleBla
         _primaryRegistered = primary;
         _secondaryRegistered = secondary;
         _gamepadConnected = null;
+        _steamConnected = null;
         NotifyHotkeyState();
     }
 
@@ -121,6 +121,16 @@ public sealed class MainViewModel : ObservableObject, IBlackoutOptions, IIdleBla
         _gamepadConnected = connected;
         NotifyHotkeyState();
     }
+
+    public void SetSteamConnected(bool connected)
+    {
+        _steamConnected = connected;
+        NotifyHotkeyState();
+    }
+
+    private bool IsActive(HotkeyDefinition hotkey, bool registered) => hotkey.IsGamepad
+        ? (hotkey.IsSteamGrip ? _steamConnected : _gamepadConnected) == true
+        : registered;
 
     private void NotifyHotkeyState()
     {
@@ -132,8 +142,8 @@ public sealed class MainViewModel : ObservableObject, IBlackoutOptions, IIdleBla
     {
         get
         {
-            string primary = _primaryRegistered ? Hotkey.DisplayText : string.Empty;
-            if (!_secondaryRegistered && !(SecondaryHotkey.IsGamepad && _gamepadConnected == true))
+            string primary = IsActive(Hotkey, _primaryRegistered) ? Hotkey.DisplayText : string.Empty;
+            if (!IsActive(SecondaryHotkey, _secondaryRegistered))
                 return primary;
 
             return primary.Length == 0 ? SecondaryHotkey.DisplayText : $"{primary} or {SecondaryHotkey.DisplayText}";
@@ -148,21 +158,23 @@ public sealed class MainViewModel : ObservableObject, IBlackoutOptions, IIdleBla
         get
         {
             if (_duplicate)
-                return "That shortcut is already in use here. Try another or press Esc to cancel.";
+                return "That shortcut is already in use or overlaps the other combination. Try another or press Esc to cancel.";
 
-            if (Recording == RecordingSlot.Secondary && _gamepadConnected == false)
-                return "No XInput controller detected. You can also map a Steam Input button to a keyboard shortcut.";
+            if (IsRecordingGrips && _steamConnected == false)
+                return "Waiting for a Steam Controller (2026). Wake the controller and release all rear buttons.";
 
             if (IsRecordingHotkey)
                 return string.Empty;
 
             var warnings = new List<string>();
-            if (!_primaryRegistered)
+            if (Hotkey.VirtualKey != 0 && !_primaryRegistered)
                 warnings.Add("Windows could not register the primary shortcut. Try another combination.");
             if (SecondaryHotkey.VirtualKey != 0 && !_secondaryRegistered)
                 warnings.Add("Windows could not register the secondary shortcut. Try another combination.");
-            if (SecondaryHotkey.IsGamepad && _gamepadConnected == false)
+            if (_gamepadConnected == false)
                 warnings.Add("Waiting for an XInput controller.");
+            if (_steamConnected == false)
+                warnings.Add("Waiting for a Steam Controller (2026).");
             if (Hotkey.HasNoModifier || SecondaryHotkey.HasNoModifier)
                 warnings.Add("A shortcut without modifiers takes that key away from other applications.");
 
@@ -395,8 +407,9 @@ public sealed class MainViewModel : ObservableObject, IBlackoutOptions, IIdleBla
 
     public string StatusText => Recording switch
     {
-        RecordingSlot.Primary => "Recording primary shortcut — press keys or Esc to cancel",
+        RecordingSlot.Primary => "Recording primary shortcut — press keys or gamepad buttons",
         RecordingSlot.Secondary => "Recording secondary shortcut — press keys or gamepad buttons",
+        RecordingSlot.PrimaryGrips or RecordingSlot.SecondaryGrips => "Hold the Steam rear buttons together, then release them",
         _ when IsBlackoutActive => "Blacked out",
         _ when ActiveHotkeyText is { Length: > 0 } keys => $"Ready — press {keys}",
         _ => "Ready"

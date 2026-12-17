@@ -4,18 +4,18 @@ using OLEDSaver.Input;
 
 namespace OLEDSaver.Services;
 
-/// <summary>Poll only while recording the secondary slot or using a gamepad binding.</summary>
+/// <summary>Poll only while recording a shortcut or using an XInput binding.</summary>
 internal sealed class GamepadWatcher(Dispatcher dispatcher, Action<GamepadButtons> onPress, Action<bool> onConnection)
 {
     private CancellationTokenSource? _session;
 
-    public void Start(GamepadButtons binding)
+    public void Start(GamepadButtons binding, GamepadButtons alternate)
     {
         Stop();
         _session = new CancellationTokenSource();
         CancellationToken token = _session.Token;
         // Probing an empty XInput slot can block. Keep it off the window thread.
-        _ = Task.Run(() => PollAsync(binding, token));
+        _ = Task.Run(() => PollAsync(binding, alternate, token));
     }
 
     public void Stop()
@@ -25,9 +25,10 @@ internal sealed class GamepadWatcher(Dispatcher dispatcher, Action<GamepadButton
         _session = null;
     }
 
-    private async Task PollAsync(GamepadButtons binding, CancellationToken token)
+    private async Task PollAsync(GamepadButtons binding, GamepadButtons alternate, CancellationToken token)
     {
-        var matcher = new GamepadHotkeyMatcher(binding);
+        var matcher = new GamepadHotkeyMatcher(binding, alternate);
+        bool recording = (binding | alternate) == GamepadButtons.None;
         var previous = new GamepadButtons?[XInputInterop.ControllerCount];
         long nextProbe = 0;
         bool? connected = null;
@@ -39,7 +40,7 @@ internal sealed class GamepadWatcher(Dispatcher dispatcher, Action<GamepadButton
                 long now = Environment.TickCount64;
                 bool probe = now >= nextProbe;
                 if (probe)
-                    nextProbe = now + (binding == GamepadButtons.None ? 500 : 2000);
+                    nextProbe = now + (recording ? 500 : 2000);
 
                 GamepadButtons pressed = GamepadButtons.None;
                 for (int pad = 0; pad < previous.Length; pad++)

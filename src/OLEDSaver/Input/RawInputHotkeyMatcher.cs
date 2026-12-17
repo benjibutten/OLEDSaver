@@ -29,6 +29,9 @@ public sealed class RawInputHotkeyMatcher
     /// silence is a genuinely fresh press rather than a repeat.
     /// </summary>
     public static readonly TimeSpan StalePressTimeout = TimeSpan.FromSeconds(2);
+    // A Steam Input keyboard mapping can produce WM_HOTKEY alone. Give a
+    // matching raw down time to arrive without swallowing the next real press.
+    private static readonly TimeSpan MessagePairingWindow = TimeSpan.FromMilliseconds(100);
 
     private readonly Func<DateTime> _clock;
 
@@ -119,7 +122,8 @@ public sealed class RawInputHotkeyMatcher
         // Every key-down for the hotkey key counts as activity, suppressed
         // auto-repeats included, so a continuous hold never looks stale.
         DateTime now = _clock();
-        if (IsPressStateStale(now))
+        if (IsPressStateStale(now) ||
+            (!_hotkeyKeyHeld && _currentPressHandled && now - _pressActivityUtc >= MessagePairingWindow))
         {
             _hotkeyKeyHeld = false;
             _currentPressHandled = false;

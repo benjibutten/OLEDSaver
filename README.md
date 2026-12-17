@@ -14,9 +14,9 @@ Built with .NET 10 and WPF, and modelled on the input and startup handling in
   `#FF000000`. No transparency, no rounded corners, no drop shadow, no cursor —
   nothing that would light a pixel. Verified with a screen capture: every sampled
   pixel reads 0, including over the taskbar.
-- **Two global shortcuts.** The primary keyboard shortcut defaults to
-  `Ctrl + Alt + B`. Add an optional second keyboard shortcut or XInput gamepad
-  combination. Either shortcut toggles the blackout.
+- **Two global shortcuts.** Each slot accepts a keyboard shortcut, XInput
+  buttons or Steam Controller rear buttons. The primary shortcut defaults to
+  `Ctrl + Alt + B`. The secondary shortcut is optional. Either toggles the blackout.
 - **Works while a game has focus.** Some games register raw input with
   `RIDEV_NOHOTKEYS`, which suppresses `WM_HOTKEY` delivery. A raw-input keyboard
   sink runs alongside `RegisterHotKey` as a fallback, and the two deduplicate so a
@@ -69,23 +69,28 @@ at the bottom of the settings window.
 
 ## Gamepads and Steam Controller
 
-Under **Hotkeys**, choose **Record** on the secondary row. Hold the buttons
-together on one controller, then release them. Try **Back + Start** to avoid
-blanking the screen during ordinary play. Games still receive those buttons.
+Under **Hotkeys**, either row can use a controller. For a controller-only setup,
+record a primary gamepad shortcut and leave the secondary row empty.
 Press **Esc** to cancel recording or **Clear** to remove the secondary shortcut.
 
+**Steam Controller (2026).** Choose **Steam grips** to record L4, R4, L5 or R5
+directly. Hold the buttons together, then release them. OLED Saver reads the
+[rear button reports](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/SDL_hidapi_steam_triton.c)
+from the controller or its Puck even when XInput cannot see it. Steam keeps its
+own mappings, so the game may also react to those buttons.
+
+**Keyboard shortcuts through Steam.** Choose **Record** and enter the shortcut
+on the keyboard. For example, if [Steam Input](https://partner.steamgames.com/doc/features/steam_controller/legacy_mode)
+assigns Shift to one grip and Page Up to the other, record `Shift + Page Up`.
+Hold the Shift grip first, then press the Page Up grip. The shortcut also works
+on the keyboard. Use the same mapping in each Steam layout where you want it.
+
+**XInput.** Choose **Record**, hold the buttons together on one controller
+and release them. Try **Back + Start** to avoid accidental presses during play.
 OLED Saver watches up to four [XInput controllers](https://learn.microsoft.com/en-us/windows/win32/xinput/getting-started-with-xinput)
-while a gamepad shortcut is set or being recorded. It accepts the D-pad,
+while an XInput shortcut is set or while using Record. It accepts the D-pad,
 face buttons, shoulders, stick clicks, Start, Back and triggers. Stick movement
 and the Guide button are ignored.
-
-**Steam Controller.** If OLED Saver reports no XInput controller while recording,
-[Steam's emulated gamepad](https://partner.steamgames.com/doc/features/steam_controller/steam_input_gamepad_emulation_bestpractices)
-may be visible only inside the game. Record a keyboard shortcut such as
-`Ctrl + Shift + F10` on the secondary row, then assign that shortcut to a
-controller button in [Steam Input](https://partner.steamgames.com/doc/features/steam_controller/legacy_mode).
-Use the same mapping in the desktop layout and in the games where you want
-it to work. This also works for other controllers with keyboard mapping.
 
 ## Things worth knowing
 
@@ -97,7 +102,7 @@ unambiguous "I'm back"; drifting is not. Turn it on in **Coming back** if your
 mouse is quiet, and raise the distance threshold if it is only nearly quiet.
 
 **The idle blackout uses Windows' own idle timer** (`GetLastInputInfo`).
-Using the XInput shortcut also restarts OLED Saver's idle countdown. Otherwise,
+Using a gamepad shortcut also restarts OLED Saver's idle countdown. Otherwise,
 anything that reports input keeps it at zero — the same devices as above. On a PC
 like that the feature never triggers and the hotkey is the way to do it. Every
 blackout and every dismissal is written to the log with its reason, which is the

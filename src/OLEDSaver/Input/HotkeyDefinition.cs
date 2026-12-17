@@ -28,10 +28,11 @@ public sealed class HotkeyDefinition : IEquatable<HotkeyDefinition>
     private const uint VkRWin = 0x5C;
 
     internal const GamepadButtons DigitalButtons = (GamepadButtons)0xF3FF;
-    private const GamepadButtons AllButtons = DigitalButtons | GamepadButtons.LT | GamepadButtons.RT;
+    internal const GamepadButtons XInputButtons = DigitalButtons | GamepadButtons.LT | GamepadButtons.RT;
+    internal const GamepadButtons SteamGrips = GamepadButtons.L4 | GamepadButtons.R4 | GamepadButtons.L5 | GamepadButtons.R5;
 
     public static HotkeyDefinition FromGamepad(GamepadButtons buttons) =>
-        buttons == GamepadButtons.None || (buttons & ~AllButtons) != 0
+        buttons == GamepadButtons.None || ((buttons & ~XInputButtons) != 0 && (buttons & ~SteamGrips) != 0)
             ? None
             : new HotkeyDefinition(HotkeyModifiers.None, 0) { Buttons = buttons };
 
@@ -59,6 +60,13 @@ public sealed class HotkeyDefinition : IEquatable<HotkeyDefinition>
     public GamepadButtons Buttons { get; private init; }
 
     public bool IsGamepad => Buttons != GamepadButtons.None;
+
+    public bool IsSteamGrip => (Buttons & SteamGrips) != 0;
+
+    // A + B would first trigger A on its own while building the chord.
+    public bool ConflictsWith(HotkeyDefinition other) =>
+        IsSet && other.IsSet && (Equals(other) || (IsGamepad && other.IsGamepad &&
+            ((Buttons & other.Buttons) == Buttons || (Buttons & other.Buttons) == other.Buttons)));
 
     public bool IsSet => VirtualKey != 0 || IsGamepad;
 
@@ -104,7 +112,7 @@ public sealed class HotkeyDefinition : IEquatable<HotkeyDefinition>
             return "Not set";
 
         if (IsGamepad)
-            return "Gamepad · " + Buttons.ToString().Replace(", ", " + ");
+            return (IsSteamGrip ? "Steam · " : "Gamepad · ") + Buttons.ToString().Replace(", ", " + ");
 
         var builder = new StringBuilder();
         if (Modifiers.HasFlag(HotkeyModifiers.Control))

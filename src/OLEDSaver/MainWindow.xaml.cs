@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private readonly HotkeyRegistrationController _primary = new(PrimaryId);
     private readonly HotkeyRegistrationController _secondary = new(SecondaryId);
     private readonly GamepadWatcher _gamepad;
+    private readonly SteamGripWatcher _steamGrips;
     private readonly StartupRegistrySyncService _startupRegistrySyncService = new();
     private readonly StartupTaskService _startupTaskService = new();
     private readonly BlackoutController _blackoutController;
@@ -60,6 +61,7 @@ public partial class MainWindow : Window
         _blackoutController = new BlackoutController(_viewModel, () => new WindowInteropHelper(this).Handle);
         _blackoutController.ActiveChanged += OnBlackoutActiveChanged;
         _gamepad = new GamepadWatcher(Dispatcher, OnGamepadPress, _viewModel.SetGamepadConnected);
+        _steamGrips = new SteamGripWatcher(_viewModel.SetSteamConnected);
 
         _idleBlackoutWatcher = new IdleBlackoutWatcher(
             _viewModel,
@@ -115,10 +117,16 @@ public partial class MainWindow : Window
         _secondary.Configure(this, secondary, modifiers, RawInputInterop.IsKeyPressed(secondary.VirtualKey));
         _viewModel.SetRegistrationState(_primary.IsRegistered, _secondary.IsRegistered);
 
-        if (secondary.IsGamepad)
-            _gamepad.Start(secondary.Buttons);
+        GamepadButtons both = primary.Buttons | secondary.Buttons;
+        if ((both & HotkeyDefinition.XInputButtons) != 0)
+            _gamepad.Start(primary.Buttons, secondary.Buttons);
         else
             _gamepad.Stop();
+
+        if ((both & HotkeyDefinition.SteamGrips) != 0)
+            _steamGrips.Start(_hwndSource.Handle, primary.Buttons, secondary.Buttons);
+        else
+            _steamGrips.Stop();
     }
 
     private void SuspendHotkeys()
@@ -126,11 +134,12 @@ public partial class MainWindow : Window
         _primary.Unregister(this);
         _secondary.Unregister(this);
         _gamepad.Stop();
+        _steamGrips.Stop();
     }
 
     private void RecordHotkey_Click(object sender, RoutedEventArgs e)
     {
-        RecordingSlot target = sender == SecondaryRecordButton ? RecordingSlot.Secondary : RecordingSlot.Primary;
+        var target = (RecordingSlot)((FrameworkElement)sender).Tag;
         if (_viewModel.Recording == target)
         {
             StopRecordingHotkey();
@@ -140,8 +149,10 @@ public partial class MainWindow : Window
         // Neither binding should toggle while the other one is being recorded.
         SuspendHotkeys();
         _viewModel.Recording = target;
-        if (target == RecordingSlot.Secondary)
-            _gamepad.Start(GamepadButtons.None);
+        if (_viewModel.IsRecordingGrips)
+            _steamGrips.Start(new WindowInteropHelper(this).Handle, GamepadButtons.None, GamepadButtons.None);
+        else
+            _gamepad.Start(GamepadButtons.None, GamepadButtons.None);
 
         Keyboard.ClearFocus();
         Focus();
@@ -158,7 +169,8 @@ public partial class MainWindow : Window
         if (!_viewModel.IsRecordingHotkey)
         {
             _idleBlackoutWatcher.OnGamepadHotkey();
-            _blackoutController.Toggle(BlackoutTrigger.Hotkey);
+            _blackoutController.Toggle((buttons & HotkeyDefinition.SteamGrips) != 0
+                ? BlackoutTrigger.SteamGrip : BlackoutTrigger.Hotkey);
         }
         else if (_viewModel.TryRecord(HotkeyDefinition.FromGamepad(buttons)))
             StopRecordingHotkey();
@@ -180,8 +192,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Modifier-only presses are ignored while the user builds the chord.
-        if (!e.IsRepeat && _viewModel.TryRecord(HotkeyDefinition.FromKey(key, Keyboard.Modifiers)))
+        // Steam can also send keyboard events for a grip. Only the selected
+        // recording source is allowed to commit the shortcut.
+        if (!_viewModel.IsRecordingGrips && !e.IsRepeat && _viewModel.TryRecord(HotkeyDefinition.FromKey(key, Keyboard.Modifiers)))
             StopRecordingHotkey();
     }
 
@@ -227,6 +240,10 @@ public partial class MainWindow : Window
                 handled = true;
                 break;
 
+            case 0x00FE: // WM_INPUT_DEVICE_CHANGE, invalidate recycled HID handles.
+                _steamGrips.Forget(lParam);
+                break;
+
             case NativeInterop.WM_INPUT:
                 HandleRawInput(lParam);
                 // handled stays false so WPF runs DefWindowProc, which performs the
@@ -246,6 +263,13 @@ public partial class MainWindow : Window
 
     private void HandleRawInput(IntPtr lParam)
     {
+        if (_steamGrips.TryProcess(lParam, out var grips))
+        {
+            if (grips != GamepadButtons.None)
+                OnGamepadPress(grips);
+            return;
+        }
+
         if (RawInputInterop.TryGetKeyboardEvent(lParam, out RawKeyboardEvent keyboardEvent))
         {
             // Feed both matchers even if one claims the press. The other may

@@ -23,5 +23,11 @@ public enum GamepadButtons : uint
     X = 0x4000,
     Y = 0x8000,
     LT = 0x10000,
-    RT = 0x20000
+    RT = 0x20000,
+
+    // The 2026 Steam Controller exposes these only in its own HID reports.
+    L4 = 0x40000,
+    R4 = 0x80000,
+    L5 = 0x100000,
+    R5 = 0x200000
 }

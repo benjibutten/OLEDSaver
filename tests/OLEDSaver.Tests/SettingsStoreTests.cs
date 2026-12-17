@@ -78,6 +78,50 @@ public class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void Either_slot_can_hold_a_controller_shortcut_including_a_controller_only_setup()
+    {
+        var store = new SettingsStore(_folder);
+        var xinput = HotkeyDefinition.FromGamepad(GamepadButtons.Back | GamepadButtons.Start);
+        var grips = HotkeyDefinition.FromGamepad(GamepadButtons.L4 | GamepadButtons.R4);
+        using (var vm = new MainViewModel(store))
+        {
+            vm.Recording = RecordingSlot.Primary;
+            Assert.True(vm.TryRecord(xinput));
+            vm.Recording = RecordingSlot.SecondaryGrips;
+            Assert.False(vm.TryRecord(new HotkeyDefinition(HotkeyModifiers.Shift, 0x21)));
+            Assert.True(vm.TryRecord(grips));
+            vm.Recording = RecordingSlot.None;
+            vm.SetRegistrationState(false, false);
+            vm.SetGamepadConnected(true);
+            vm.SetSteamConnected(true);
+            Assert.Empty(vm.HotkeyWarning);
+            Assert.Equal($"{xinput.DisplayText} or Steam · L4 + R4", vm.ActiveHotkeyText);
+        }
+
+        Assert.Equal(xinput, store.Load().GetHotkey());
+        Assert.Equal(grips, store.Load().GetSecondaryHotkey());
+        using (var vm = new MainViewModel(store))
+        {
+            vm.ClearSecondaryHotkey();
+            vm.Recording = RecordingSlot.PrimaryGrips;
+            Assert.True(vm.TryRecord(grips));
+        }
+
+        Assert.Equal(grips, store.Load().GetHotkey());
+        Assert.False(store.Load().GetSecondaryHotkey().IsSet);
+    }
+
+    [Fact]
+    public void Steam_keyboard_layout_can_use_shift_page_up_alongside_an_existing_keyboard_shortcut()
+    {
+        var settings = SettingsStore.Deserialize("""
+            { "HotkeyModifiers": 3, "HotkeyVirtualKey": 68, "SecondaryHotkeyModifiers": 4, "SecondaryHotkeyVirtualKey": 33 }
+            """);
+        Assert.Equal("Ctrl + Alt + D", settings.GetHotkey().DisplayText);
+        Assert.Equal("Shift + Page Up", settings.GetSecondaryHotkey().DisplayText);
+    }
+
+    [Fact]
     public void Recording_shows_progress_and_a_duplicate_does_not_replace_the_saved_shortcut()
     {
         var store = new SettingsStore(_folder);

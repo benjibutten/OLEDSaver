@@ -1,16 +1,16 @@
 namespace OLEDSaver.Input;
 
 /// <summary>
-/// Tracks each pad independently. An empty binding puts the matcher in record
+/// Tracks each pad independently. Two empty slots put the matcher in record
 /// mode, where it captures the first chord and commits it on full release.
 /// </summary>
-internal sealed class GamepadHotkeyMatcher(GamepadButtons binding)
+internal sealed class GamepadHotkeyMatcher(GamepadButtons binding, GamepadButtons alternate = GamepadButtons.None)
 {
-    private int? _recordingPad;
+    private nint? _recordingPad;
     private GamepadButtons _chord;
-    private readonly HashSet<int> _armed = new();
+    private readonly HashSet<nint> _armed = new();
 
-    public GamepadButtons Process(int pad, GamepadButtons? previous, GamepadButtons? current)
+    public GamepadButtons Process(nint pad, GamepadButtons? previous, GamepadButtons? current)
     {
         if (current == null)
         {
@@ -28,10 +28,11 @@ internal sealed class GamepadHotkeyMatcher(GamepadButtons binding)
         if (!_armed.Contains(pad))
             return GamepadButtons.None;
 
-        if (binding != GamepadButtons.None)
+        if (binding != GamepadButtons.None || alternate != GamepadButtons.None)
         {
             // Releasing an extra button into the chord must not toggle either.
-            return current == binding && (previous & binding) != binding ? binding : GamepadButtons.None;
+            return (current == binding || current == alternate) && (previous & current) != current
+                ? current.Value : GamepadButtons.None;
         }
 
         if (_recordingPad == null && current != GamepadButtons.None)
