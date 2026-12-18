@@ -48,6 +48,16 @@ public class IdleBlackoutEvaluatorTests
     }
 
     [Fact]
+    public void Waking_with_XInput_restarts_the_idle_period_even_if_Windows_is_still_idle()
+    {
+        var windowsIdle = TimeSpan.FromHours(1);
+        Assert.False(IdleBlackoutEvaluator.ShouldBlackout(
+            true, windowsIdle, Threshold, false, false, false, TimeSpan.FromSeconds(5)));
+        Assert.True(IdleBlackoutEvaluator.ShouldBlackout(
+            true, windowsIdle, Threshold, false, false, false, Threshold));
+    }
+
+    [Fact]
     public void A_zero_threshold_never_fires()
     {
         // Guards against a hand-edited settings file blanking the screen constantly.

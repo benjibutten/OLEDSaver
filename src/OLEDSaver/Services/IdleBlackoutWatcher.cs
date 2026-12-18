@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows.Threading;
 using OLEDSaver.Helpers;
 
@@ -31,6 +32,7 @@ public sealed class IdleBlackoutWatcher : IDisposable
     private readonly Func<TimeSpan> _idleDurationProvider;
     private readonly Func<bool> _isForegroundFullscreenProvider;
     private readonly DispatcherTimer _timer = new() { Interval = PollInterval };
+    private readonly Stopwatch _sinceGamepadHotkey = new();
 
     private bool _disposed;
 
@@ -66,6 +68,10 @@ public sealed class IdleBlackoutWatcher : IDisposable
         _timer.Stop();
     }
 
+    // A native XInput press can wake the overlay without resetting Windows'
+    // keyboard/mouse idle timer. Give the user a full idle period after it.
+    public void OnGamepadHotkey() => _sinceGamepadHotkey.Restart();
+
     private void OnTick(object? sender, EventArgs e)
     {
         try
@@ -76,7 +82,8 @@ public sealed class IdleBlackoutWatcher : IDisposable
                 TimeSpan.FromMinutes(_options.IdleBlackoutMinutes),
                 _isBlackoutActive(),
                 _options.SkipIdleBlackoutWhenFullscreen,
-                _isForegroundFullscreenProvider());
+                _isForegroundFullscreenProvider(),
+                _sinceGamepadHotkey.IsRunning ? _sinceGamepadHotkey.Elapsed : null);
 
             if (shouldBlackout)
                 _requestBlackout();

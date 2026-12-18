@@ -9,6 +9,8 @@ using OLEDSaver.Services;
 
 namespace OLEDSaver.ViewModels;
 
+public enum RecordingSlot { None, Primary, Secondary, PrimaryGrips, SecondaryGrips }
+
 /// <summary>
 /// The single view model behind the settings window. It also serves as the
 /// options source the blackout and the idle watcher read, so there is exactly one
@@ -27,8 +29,12 @@ public sealed class MainViewModel : ObservableObject, IBlackoutOptions, IIdleBla
     private readonly DispatcherTimer _saveTimer;
 
     private bool _isBlackoutActive;
-    private bool _isHotkeyRegistered = true;
-    private bool _isRecordingHotkey;
+    private RecordingSlot _recording;
+    private bool _primaryRegistered;
+    private bool _secondaryRegistered;
+    private bool? _gamepadConnected;
+    private bool? _steamConnected;
+    private bool _duplicate;
     private bool _disposed;
 
     public MainViewModel(SettingsStore? store = null)
@@ -51,64 +57,128 @@ public sealed class MainViewModel : ObservableObject, IBlackoutOptions, IIdleBla
 
     // ---------------------------------------------------------------- hotkey
 
-    public HotkeyDefinition Hotkey
+    public HotkeyDefinition Hotkey => _settings.GetHotkey();
+    public HotkeyDefinition SecondaryHotkey => _settings.GetSecondaryHotkey();
+
+    public RecordingSlot Recording
     {
-        get => _settings.GetHotkey();
+        get => _recording;
         set
         {
-            ArgumentNullException.ThrowIfNull(value);
-
-            if (Hotkey.Equals(value))
-                return;
-
-            _settings.SetHotkey(value);
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(HotkeyDisplayText));
-            OnPropertyChanged(nameof(HotkeyWarning));
-            OnPropertyChanged(nameof(HasHotkeyWarning));
-            RequestSave();
-        }
-    }
-
-    public string HotkeyDisplayText => Hotkey.DisplayText;
-
-    /// <summary>True while the settings window is listening for a new combination.</summary>
-    public bool IsRecordingHotkey
-    {
-        get => _isRecordingHotkey;
-        set => SetProperty(ref _isRecordingHotkey, value);
-    }
-
-    /// <summary>Set by the window after each RegisterHotKey attempt.</summary>
-    public bool IsHotkeyRegistered
-    {
-        get => _isHotkeyRegistered;
-        set
-        {
-            if (SetProperty(ref _isHotkeyRegistered, value))
+            if (SetProperty(ref _recording, value))
             {
+                _duplicate = false;
                 OnPropertyChanged(nameof(HotkeyWarning));
-                OnPropertyChanged(nameof(HasHotkeyWarning));
+                OnPropertyChanged(nameof(StatusText));
             }
         }
     }
 
-    public bool HasHotkeyWarning => HotkeyWarning.Length > 0;
+    public bool IsRecordingHotkey => Recording != RecordingSlot.None;
+    public bool IsRecordingGrips => Recording is RecordingSlot.PrimaryGrips or RecordingSlot.SecondaryGrips;
+
+    public bool TryRecord(HotkeyDefinition value)
+    {
+        if (!IsRecordingHotkey || !value.IsSet || IsRecordingGrips != value.IsSteamGrip)
+            return false;
+
+        bool primary = Recording is RecordingSlot.Primary or RecordingSlot.PrimaryGrips;
+        if (value.ConflictsWith(primary ? SecondaryHotkey : Hotkey))
+        {
+            _duplicate = true;
+            OnPropertyChanged(nameof(HotkeyWarning));
+            return false;
+        }
+
+        if (primary)
+            _settings.SetHotkey(value);
+        else
+            _settings.SetSecondaryHotkey(value);
+
+        OnPropertyChanged(primary ? nameof(Hotkey) : nameof(SecondaryHotkey));
+        RequestSave();
+        return true;
+    }
+
+    public void ClearSecondaryHotkey()
+    {
+        _settings.SetSecondaryHotkey(HotkeyDefinition.None);
+        OnPropertyChanged(nameof(SecondaryHotkey));
+        RequestSave();
+    }
+
+    public void SetRegistrationState(bool primary, bool secondary)
+    {
+        _primaryRegistered = primary;
+        _secondaryRegistered = secondary;
+        _gamepadConnected = null;
+        _steamConnected = null;
+        NotifyHotkeyState();
+    }
+
+    public void SetGamepadConnected(bool connected)
+    {
+        _gamepadConnected = connected;
+        NotifyHotkeyState();
+    }
+
+    public void SetSteamConnected(bool connected)
+    {
+        _steamConnected = connected;
+        NotifyHotkeyState();
+    }
+
+    private bool IsActive(HotkeyDefinition hotkey, bool registered) => hotkey.IsGamepad
+        ? (hotkey.IsSteamGrip ? _steamConnected : _gamepadConnected) == true
+        : registered;
+
+    private void NotifyHotkeyState()
+    {
+        OnPropertyChanged(nameof(HotkeyWarning));
+        OnPropertyChanged(nameof(StatusText));
+    }
+
+    public string ActiveHotkeyText
+    {
+        get
+        {
+            string primary = IsActive(Hotkey, _primaryRegistered) ? Hotkey.DisplayText : string.Empty;
+            if (!IsActive(SecondaryHotkey, _secondaryRegistered))
+                return primary;
+
+            return primary.Length == 0 ? SecondaryHotkey.DisplayText : $"{primary} or {SecondaryHotkey.DisplayText}";
+        }
+    }
+
+    public bool IsHotkeyKey(uint key) =>
+        (_primaryRegistered && Hotkey.VirtualKey == key) || (_secondaryRegistered && SecondaryHotkey.VirtualKey == key);
 
     public string HotkeyWarning
     {
         get
         {
-            if (!Hotkey.IsSet)
-                return "No hotkey is set — record one, or use the tray icon to blank the screen.";
+            if (_duplicate)
+                return "That shortcut is already in use or overlaps the other combination. Try another or press Esc to cancel.";
 
-            if (!IsHotkeyRegistered)
-                return "Windows refused this combination. Another application already owns it — record a different one.";
+            if (IsRecordingGrips && _steamConnected == false)
+                return "Waiting for a Steam Controller (2026). Wake the controller and release all rear buttons.";
 
-            if (Hotkey.HasNoModifier)
-                return "No modifier key: this takes the key away from every other application while OLED Saver runs.";
+            if (IsRecordingHotkey)
+                return string.Empty;
 
-            return string.Empty;
+            var warnings = new List<string>();
+            if (Hotkey.VirtualKey != 0 && !_primaryRegistered)
+                warnings.Add("Windows could not register the primary shortcut. Try another combination.");
+            if (SecondaryHotkey.VirtualKey != 0 && !_secondaryRegistered)
+                warnings.Add("Windows could not register the secondary shortcut. Try another combination.");
+            if (_gamepadConnected == false)
+                warnings.Add("Waiting for an XInput controller.");
+            if (_steamConnected == false)
+                warnings.Add("Waiting for a Steam Controller (2026).");
+            if (Hotkey.HasNoModifier || SecondaryHotkey.HasNoModifier)
+                warnings.Add("A shortcut without modifiers takes that key away from other applications.");
+
+            return string.Join("\n", warnings);
         }
     }
 
@@ -335,11 +405,15 @@ public sealed class MainViewModel : ObservableObject, IBlackoutOptions, IIdleBla
 
     public string BlackoutButtonText => IsBlackoutActive ? "Turn the screen back on" : "Black out now";
 
-    public string StatusText => IsBlackoutActive
-        ? "Blacked out"
-        : Hotkey.IsSet && IsHotkeyRegistered
-            ? $"Ready — press {Hotkey.DisplayText}"
-            : "Ready";
+    public string StatusText => Recording switch
+    {
+        RecordingSlot.Primary => "Recording primary shortcut — press keys or gamepad buttons",
+        RecordingSlot.Secondary => "Recording secondary shortcut — press keys or gamepad buttons",
+        RecordingSlot.PrimaryGrips or RecordingSlot.SecondaryGrips => "Hold the Steam rear buttons together, then release them",
+        _ when IsBlackoutActive => "Blacked out",
+        _ when ActiveHotkeyText is { Length: > 0 } keys => $"Ready — press {keys}",
+        _ => "Ready"
+    };
 
     // ------------------------------------------------------------ persistence
 

@@ -2,6 +2,7 @@ using System.IO;
 using OLEDSaver.Input;
 using OLEDSaver.Models;
 using OLEDSaver.Services;
+using OLEDSaver.ViewModels;
 using Xunit;
 
 namespace OLEDSaver.Tests;
@@ -18,6 +19,7 @@ public class SettingsStoreTests : IDisposable
         AppSettings settings = store.Load();
 
         Assert.Equal(HotkeyDefinition.Default, settings.GetHotkey());
+        Assert.False(settings.GetSecondaryHotkey().IsSet);
         Assert.Equal(DisplayTargetMode.AllDisplays, settings.DisplayTargetMode);
         Assert.True(settings.DismissOnKeyPress);
         Assert.True(settings.DismissOnMouseClick);
@@ -65,6 +67,121 @@ public class SettingsStoreTests : IDisposable
         Assert.Equal(25, loaded.IdleBlackoutMinutes);
         Assert.False(loaded.SkipIdleBlackoutWhenFullscreen);
         Assert.True(loaded.StartWithWindows);
+    }
+
+    [Fact]
+    public void Existing_settings_keep_their_keyboard_shortcut_without_enabling_a_second()
+    {
+        var settings = SettingsStore.Deserialize("""{ "SchemaVersion": 2, "HotkeyModifiers": 3, "HotkeyVirtualKey": 68 }""");
+        Assert.Equal("Ctrl + Alt + D", settings.GetHotkey().DisplayText);
+        Assert.False(settings.GetSecondaryHotkey().IsSet);
+    }
+
+    [Fact]
+    public void Either_slot_can_hold_a_controller_shortcut_including_a_controller_only_setup()
+    {
+        var store = new SettingsStore(_folder);
+        var xinput = HotkeyDefinition.FromGamepad(GamepadButtons.Back | GamepadButtons.Start);
+        var grips = HotkeyDefinition.FromGamepad(GamepadButtons.L4 | GamepadButtons.R4);
+        using (var vm = new MainViewModel(store))
+        {
+            vm.Recording = RecordingSlot.Primary;
+            Assert.True(vm.TryRecord(xinput));
+            vm.Recording = RecordingSlot.SecondaryGrips;
+            Assert.False(vm.TryRecord(new HotkeyDefinition(HotkeyModifiers.Shift, 0x21)));
+            Assert.True(vm.TryRecord(grips));
+            vm.Recording = RecordingSlot.None;
+            vm.SetRegistrationState(false, false);
+            vm.SetGamepadConnected(true);
+            vm.SetSteamConnected(true);
+            Assert.Empty(vm.HotkeyWarning);
+            Assert.Equal($"{xinput.DisplayText} or Steam · L4 + R4", vm.ActiveHotkeyText);
+        }
+
+        Assert.Equal(xinput, store.Load().GetHotkey());
+        Assert.Equal(grips, store.Load().GetSecondaryHotkey());
+        using (var vm = new MainViewModel(store))
+        {
+            vm.ClearSecondaryHotkey();
+            vm.Recording = RecordingSlot.PrimaryGrips;
+            Assert.True(vm.TryRecord(grips));
+        }
+
+        Assert.Equal(grips, store.Load().GetHotkey());
+        Assert.False(store.Load().GetSecondaryHotkey().IsSet);
+    }
+
+    [Fact]
+    public void Steam_keyboard_layout_can_use_shift_page_up_alongside_an_existing_keyboard_shortcut()
+    {
+        var settings = SettingsStore.Deserialize("""
+            { "HotkeyModifiers": 3, "HotkeyVirtualKey": 68, "SecondaryHotkeyModifiers": 4, "SecondaryHotkeyVirtualKey": 33 }
+            """);
+        Assert.Equal("Ctrl + Alt + D", settings.GetHotkey().DisplayText);
+        Assert.Equal("Shift + Page Up", settings.GetSecondaryHotkey().DisplayText);
+    }
+
+    [Fact]
+    public void Recording_shows_progress_and_a_duplicate_does_not_replace_the_saved_shortcut()
+    {
+        var store = new SettingsStore(_folder);
+        var pad = HotkeyDefinition.FromGamepad(GamepadButtons.Back | GamepadButtons.Start);
+        using (var vm = new MainViewModel(store))
+        {
+            vm.SetRegistrationState(true, false);
+            vm.Recording = RecordingSlot.Secondary;
+            Assert.StartsWith("Recording secondary", vm.StatusText);
+            Assert.True(vm.TryRecord(pad));
+            vm.Recording = RecordingSlot.None;
+            vm.SetGamepadConnected(true);
+            Assert.Contains(pad.DisplayText, vm.StatusText);
+
+            vm.Recording = RecordingSlot.Secondary;
+            Assert.False(vm.TryRecord(vm.Hotkey));
+            Assert.Contains("already in use", vm.HotkeyWarning);
+            vm.Recording = RecordingSlot.None;
+            Assert.Equal(pad, vm.SecondaryHotkey);
+            vm.SetGamepadConnected(false);
+            Assert.DoesNotContain(pad.DisplayText, vm.StatusText);
+        }
+
+        Assert.Equal(pad, store.Load().GetSecondaryHotkey());
+        using (var vm = new MainViewModel(store))
+            vm.ClearSecondaryHotkey();
+        Assert.False(store.Load().GetSecondaryHotkey().IsSet);
+    }
+
+    [Fact]
+    public void Changing_or_clearing_the_second_slot_leaves_the_primary_alone()
+    {
+        var store = new SettingsStore(_folder);
+        var settings = SettingsStore.CreateDefault();
+        var keyboard = new HotkeyDefinition(HotkeyModifiers.Shift, 0x79);
+        var pad = HotkeyDefinition.FromGamepad(GamepadButtons.Back | GamepadButtons.Start);
+        Assert.False(pad.HasNoModifier);
+        Assert.Equal("Gamepad · Start + Back", pad.DisplayText);
+
+        foreach (var binding in new[] { keyboard, pad, keyboard, HotkeyDefinition.None })
+        {
+            settings.SetSecondaryHotkey(binding);
+            store.Save(settings);
+            settings = store.Load();
+            Assert.Equal(HotkeyDefinition.Default, settings.GetHotkey());
+            Assert.Equal(binding, settings.GetSecondaryHotkey());
+            Assert.Equal(binding.VirtualKey, settings.SecondaryHotkeyVirtualKey);
+            Assert.Equal((uint)binding.Buttons, settings.SecondaryGamepadButtons);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{ "SecondaryHotkeyModifiers": 3, "SecondaryHotkeyVirtualKey": 66 }""")]
+    [InlineData("""{ "SecondaryHotkeyVirtualKey": 162 }""")]
+    [InlineData("""{ "SecondaryGamepadButtons": 1024 }""")]
+    public void Invalid_or_duplicate_second_bindings_are_disabled(string json)
+    {
+        var settings = SettingsStore.Deserialize(json);
+        Assert.Equal(HotkeyDefinition.Default, settings.GetHotkey());
+        Assert.Equal(HotkeyDefinition.None, settings.GetSecondaryHotkey());
     }
 
     [Fact]

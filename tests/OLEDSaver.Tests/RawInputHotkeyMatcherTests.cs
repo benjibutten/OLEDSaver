@@ -151,6 +151,27 @@ public class RawInputHotkeyMatcherTests
     }
 
     [Fact]
+    public void Two_remapped_presses_without_raw_input_both_toggle()
+    {
+        var matcher = CreateMatcher();
+        Assert.True(matcher.TryHandleHotkeyMessage());
+        Assert.True(matcher.TryHandleHotkeyMessage());
+    }
+
+    [Fact]
+    public void A_physical_shift_page_up_works_right_after_a_steam_keyboard_mapping()
+    {
+        var clock = new TestClock();
+        var matcher = new RawInputHotkeyMatcher(clock.Now);
+        matcher.Configure(new HotkeyDefinition(HotkeyModifiers.Shift, 0x21));
+        Assert.True(matcher.TryHandleHotkeyMessage());
+        clock.Advance(TimeSpan.FromMilliseconds(250));
+        matcher.ProcessKeyEvent(VkLShift, true);
+        Assert.True(matcher.ProcessKeyEvent(0x21, true));
+        Assert.False(matcher.TryHandleHotkeyMessage());
+    }
+
+    [Fact]
     public void A_missed_key_up_does_not_disable_the_raw_input_path_for_good()
     {
         // A session lock, the secure desktop or a game grabbing the device can

@@ -2,6 +2,10 @@
 
 <!-- Update this list together with user-visible changes under src/. -->
 
+- Add an optional second shortcut in **Hotkeys**. Either row now accepts
+  keyboard shortcuts and XInput button combinations. Choose **Steam grips**
+  to record the rear buttons on the 2026 Steam Controller directly.
+  Existing keyboard shortcuts stay in place.
 - OLED Saver installs itself: open the exe from the extracted zip and accept the
   offer, and it moves into Program Files and starts as administrator at every
   logon, so the hotkey also works while an elevated program or game has focus.

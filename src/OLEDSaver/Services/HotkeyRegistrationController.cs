@@ -12,28 +12,46 @@ public interface IHotkeyRegistrationService
 }
 
 /// <summary>
-/// Owns registration of the one global hotkey. The interface seam keeps the
-/// re-registration order (always unregister first, or user32 rejects the second
-/// registration for the same id) testable without a window.
+/// One keyboard slot. Both delivery paths must share its registration state
+/// and press history, independently of any other slot.
 /// </summary>
 public sealed class HotkeyRegistrationController
 {
+    private readonly int _id;
     private readonly IHotkeyRegistrationService _service;
+    private readonly RawInputHotkeyMatcher _matcher = new();
 
-    public HotkeyRegistrationController(IHotkeyRegistrationService? service = null)
+    public HotkeyRegistrationController(int id, IHotkeyRegistrationService? service = null)
     {
+        _id = id;
         _service = service ?? new NativeHotkeyRegistrationService();
     }
 
-    public bool Register(object host, int id, HotkeyDefinition hotkey) => _service.Register(host, id, hotkey);
+    public bool IsRegistered { get; private set; }
 
-    public void Unregister(object host, int id) => _service.Unregister(host, id);
-
-    public bool ReRegister(object host, int id, HotkeyDefinition hotkey)
+    public void Configure(object host, HotkeyDefinition hotkey, IEnumerable<uint> heldModifiers, bool keyHeld)
     {
-        _service.Unregister(host, id);
-        return _service.Register(host, id, hotkey);
+        Unregister(host);
+        if (hotkey.VirtualKey == 0)
+            return;
+
+        IsRegistered = _service.Register(host, _id, hotkey);
+        _matcher.Configure(hotkey, heldModifiers, keyHeld);
     }
+
+    public void Unregister(object host)
+    {
+        if (IsRegistered)
+            _service.Unregister(host, _id);
+        IsRegistered = false;
+    }
+
+    // Never use raw input to bypass another application's ownership of a key.
+    public bool ProcessKeyEvent(uint key, bool isDown) =>
+        IsRegistered && _matcher.ProcessKeyEvent(key, isDown);
+
+    public bool HandleMessage(bool hasRawInput) =>
+        IsRegistered && (!hasRawInput || _matcher.TryHandleHotkeyMessage());
 
     private sealed class NativeHotkeyRegistrationService : IHotkeyRegistrationService
     {

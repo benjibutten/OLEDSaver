@@ -11,7 +11,9 @@ namespace OLEDSaver.Services;
 /// <summary>The settings the blackout reads. Implemented by the view model.</summary>
 public interface IBlackoutOptions
 {
-    HotkeyDefinition Hotkey { get; }
+    string ActiveHotkeyText { get; }
+
+    bool IsHotkeyKey(uint key);
 
     DismissTriggers DismissTriggers { get; }
 
@@ -26,10 +28,11 @@ public interface IBlackoutOptions
     IReadOnlyCollection<string> SelectedDisplayIds { get; }
 }
 
-/// <summary>Why a blackout was switched on. Only used for the log.</summary>
+/// <summary>Why a blackout was switched on.</summary>
 public enum BlackoutTrigger
 {
     Hotkey,
+    SteamGrip,
     Manual,
     Idle,
     CommandLine
@@ -43,6 +46,7 @@ public enum BlackoutTrigger
 public enum BlackoutDismissReason
 {
     Hotkey,
+    SteamGrip,
     Manual,
     KeyPress,
     MouseMove,
@@ -88,6 +92,7 @@ public sealed class BlackoutController : IDisposable
     private readonly IBlackoutOptions _options;
     private readonly Func<IntPtr> _rawInputHostHandle;
     private readonly BlackoutDismissEvaluator _dismissEvaluator = new();
+    private readonly SteamGripEchoFilter _echoFilter = new();
     private readonly List<BlackoutWindow> _windows = new();
 
     /// <summary>
@@ -122,6 +127,10 @@ public sealed class BlackoutController : IDisposable
 
     public void Toggle(BlackoutTrigger trigger)
     {
+        if (trigger is BlackoutTrigger.Hotkey or BlackoutTrigger.SteamGrip
+            && !_echoFilter.TryClaim(trigger == BlackoutTrigger.SteamGrip, Environment.TickCount64))
+            return;
+
         if (IsActive)
             Hide(DismissReasonFor(trigger));
         else
@@ -132,6 +141,7 @@ public sealed class BlackoutController : IDisposable
     private static BlackoutDismissReason DismissReasonFor(BlackoutTrigger trigger) => trigger switch
     {
         BlackoutTrigger.Hotkey => BlackoutDismissReason.Hotkey,
+        BlackoutTrigger.SteamGrip => BlackoutDismissReason.SteamGrip,
         BlackoutTrigger.CommandLine => BlackoutDismissReason.CommandLine,
         _ => BlackoutDismissReason.Manual
     };
@@ -334,6 +344,9 @@ public sealed class BlackoutController : IDisposable
     {
         if (!IsActive)
             return;
+
+        if (reason is BlackoutDismissReason.KeyPress or BlackoutDismissReason.MouseClick or BlackoutDismissReason.MouseMove)
+            _echoFilter.TryClaim(false, Environment.TickCount64);
 
         AppDiagnostics.Info($"Blackout off ({reason}).");
         HideWindows();
@@ -590,9 +603,9 @@ public sealed class BlackoutController : IDisposable
 
     private string BuildHintText()
     {
-        HotkeyDefinition hotkey = _options.Hotkey;
-        string keyLine = hotkey.IsSet
-            ? $"Press Esc or {hotkey.DisplayText} to return"
+        string hotkeys = _options.ActiveHotkeyText;
+        string keyLine = hotkeys.Length > 0
+            ? $"Press Esc or {hotkeys} to return"
             : "Press Esc to return";
 
         if (_options.DismissTriggers.HasFlag(DismissTriggers.MouseMove))
@@ -606,7 +619,7 @@ public sealed class BlackoutController : IDisposable
         // The hotkey's own key belongs to the hotkey paths (WM_HOTKEY and the
         // raw-input matcher). Counting it as ordinary input here would dismiss the
         // blackout a moment before the hotkey toggled it back on.
-        if (e.VirtualKey == _options.Hotkey.VirtualKey)
+        if (_options.IsHotkeyKey(e.VirtualKey))
             return;
 
         HandleKeyEvent(e.VirtualKey, e.IsKeyDown);

@@ -35,6 +35,7 @@ public readonly record struct RawMouseEvent(int X, int Y, bool IsAbsolute, bool 
 public static class RawInputInterop
 {
     private const uint RIDEV_INPUTSINK = 0x00000100;
+    private const uint RIDEV_DEVNOTIFY = 0x00002000;
     private const uint RIDEV_REMOVE = 0x00000001;
     private const ushort HID_USAGE_PAGE_GENERIC = 0x01;
     private const ushort HID_USAGE_GENERIC_MOUSE = 0x02;
@@ -42,6 +43,9 @@ public static class RawInputInterop
     private const uint RID_INPUT = 0x10000003;
     private const uint RIM_TYPEMOUSE = 0;
     private const uint RIM_TYPEKEYBOARD = 1;
+    private const uint RIM_TYPEHID = 2;
+    private const ushort SteamUsagePage = 0xFF00;
+    private const ushort SteamUsage = 1;
     private const ushort RI_KEY_BREAK = 0x0001;
     private const ushort RI_KEY_E0 = 0x0002;
 
@@ -157,6 +161,56 @@ public static class RawInputInterop
         IntPtr hRawInput, uint uiCommand, out RAWINPUT pData, ref uint pcbSize, uint cbSizeHeader);
 
     [DllImport("user32.dll")]
+    private static extern uint GetRawInputData(
+        IntPtr hRawInput, uint uiCommand, [Out] byte[] pData, ref uint pcbSize, uint cbSizeHeader);
+
+    [StructLayout(LayoutKind.Sequential, Size = 32)] // RID_DEVICE_INFO includes a 24-byte union.
+    private struct DeviceInfo
+    {
+        public uint Size, Type, Vendor, Product, Version;
+        public ushort UsagePage, Usage;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetRawInputDeviceInfoW")]
+    private static extern uint GetRawInputDeviceInfo(IntPtr device, uint command, ref DeviceInfo info, ref uint size);
+
+    internal static bool IsSteamController(IntPtr device)
+    {
+        const uint RIDI_DEVICEINFO = 0x2000000B;
+        uint size = (uint)Marshal.SizeOf<DeviceInfo>();
+        var info = new DeviceInfo { Size = size };
+        return GetRawInputDeviceInfo(device, RIDI_DEVICEINFO, ref info, ref size) != uint.MaxValue
+            && info.Type == RIM_TYPEHID && info.Vendor == 0x28DE
+            && info.Product is 0x1302 or 0x1303 or 0x1304 // USB, Bluetooth, Puck
+            && info.UsagePage == SteamUsagePage && info.Usage == SteamUsage;
+    }
+
+    // RAWHID has a variable-length array of reports after the header, stride
+    // and count. Bound both before handing the array to the Steam decoder.
+    internal static bool TryReadHid(IntPtr packet, byte[] buffer, out IntPtr device,
+        out int stride, out ReadOnlySpan<byte> reports)
+    {
+        device = IntPtr.Zero;
+        stride = 0;
+        reports = default;
+        int header = Marshal.SizeOf<RAWINPUTHEADER>();
+        uint capacity = (uint)buffer.Length;
+        uint copied = GetRawInputData(packet, RID_INPUT, buffer, ref capacity, (uint)header);
+        if (copied > buffer.Length || copied < header + 8 || BitConverter.ToUInt32(buffer) != RIM_TYPEHID)
+            return false;
+
+        device = IntPtr.Size == 8 ? (IntPtr)BitConverter.ToInt64(buffer, 8) : BitConverter.ToInt32(buffer, 8);
+        stride = BitConverter.ToInt32(buffer, header);
+        int count = BitConverter.ToInt32(buffer, header + 4);
+        int start = header + 8;
+        if (stride <= 0 || count <= 0 || count > ((int)copied - start) / stride)
+            return false;
+
+        reports = buffer.AsSpan(start, count * stride);
+        return true;
+    }
+
+    [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
 
     /// <summary>
@@ -173,7 +227,13 @@ public static class RawInputInterop
 
     public static void UnregisterMouseSink() => RemoveSink(HID_USAGE_GENERIC_MOUSE, "mouse");
 
-    private static bool RegisterSink(IntPtr hwnd, ushort usage, string description)
+    internal static bool RegisterSteamSink(IntPtr hwnd) =>
+        RegisterSink(hwnd, SteamUsage, "Steam Controller", SteamUsagePage, RIDEV_DEVNOTIFY);
+
+    internal static void UnregisterSteamSink() => RemoveSink(SteamUsage, "Steam Controller", SteamUsagePage);
+
+    private static bool RegisterSink(IntPtr hwnd, ushort usage, string description,
+        ushort page = HID_USAGE_PAGE_GENERIC, uint flags = 0)
     {
         if (hwnd == IntPtr.Zero)
             return false;
@@ -182,9 +242,9 @@ public static class RawInputInterop
         {
             new RAWINPUTDEVICE
             {
-                usUsagePage = HID_USAGE_PAGE_GENERIC,
+                usUsagePage = page,
                 usUsage = usage,
-                dwFlags = RIDEV_INPUTSINK,
+                dwFlags = RIDEV_INPUTSINK | flags,
                 hwndTarget = hwnd
             }
         };
@@ -199,13 +259,13 @@ public static class RawInputInterop
         return registered;
     }
 
-    private static void RemoveSink(ushort usage, string description)
+    private static void RemoveSink(ushort usage, string description, ushort page = HID_USAGE_PAGE_GENERIC)
     {
         var devices = new[]
         {
             new RAWINPUTDEVICE
             {
-                usUsagePage = HID_USAGE_PAGE_GENERIC,
+                usUsagePage = page,
                 usUsage = usage,
                 dwFlags = RIDEV_REMOVE,
                 // RIDEV_REMOVE requires a null target window.

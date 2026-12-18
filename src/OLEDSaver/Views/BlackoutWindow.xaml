@@ -63,6 +63,7 @@
                    FontFamily="Segoe UI"
                    FontSize="15"
                    Foreground="#FF2A2A2A"
+                   TextWrapping="Wrap"
                    TextAlignment="Center"
                    Opacity="0"/>
     </Grid>
