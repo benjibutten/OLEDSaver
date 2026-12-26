@@ -113,6 +113,12 @@ Windows' normal display power-down is left alone. If your monitors reshuffle you
 windows when they wake, switch on **Keep the displays awake while blacked out**
 under **Power**.
 
+**Windows' own dialogs wait until you are back.** Windows draws its system
+dialogs, such as the firewall asking whether an app may use the network, above
+every other window, where a blackout cannot cover them. OLED Saver hides one that
+opens on a blanked monitor and shows it again, unanswered, when the blackout ends.
+Dialogs on monitors that are not blanked are left alone.
+
 **Notifications still light up.** A toast that arrives while the screen is black
 will draw itself on top. Windows' focus assist / do-not-disturb is the tool for
 that, and this app deliberately does not touch it.

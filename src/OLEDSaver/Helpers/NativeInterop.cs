@@ -250,12 +250,11 @@ public static class NativeInterop
     public static IntPtr GetCurrentForegroundWindow() => GetForegroundWindow();
 
     /// <summary>
-    /// Restores the foreground window the blackout took over from, so dismissing
-    /// it puts the keyboard back where it was instead of on the desktop.
-    /// Attaching to the other threads' input queues is what makes
-    /// SetForegroundWindow succeed from a background app.
+    /// Gives a window the foreground and the keyboard, un-minimizing it if needed.
+    /// Works while another application has the foreground. Does nothing for a hidden
+    /// window.
     /// </summary>
-    public static void RestoreForegroundWindow(IntPtr targetHwnd)
+    public static void BringToForeground(IntPtr targetHwnd)
     {
         if (targetHwnd == IntPtr.Zero || !IsWindowVisible(targetHwnd))
             return;
@@ -265,6 +264,8 @@ public static class NativeInterop
         uint foregroundThreadId = GetWindowThreadProcessId(currentForeground, out _);
         uint targetThreadId = GetWindowThreadProcessId(targetHwnd, out _);
 
+        // Attaching to the other threads' input queues is what makes
+        // SetForegroundWindow succeed from a background app.
         if (currentThreadId != foregroundThreadId)
             AttachThreadInput(currentThreadId, foregroundThreadId, true);
         if (currentThreadId != targetThreadId)
