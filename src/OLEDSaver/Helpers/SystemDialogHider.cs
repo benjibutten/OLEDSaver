@@ -21,37 +21,36 @@ public sealed class SystemDialogHider
     /// Hides every system dialog on the same monitor as one of <paramref name="windows"/>.
     /// Dialogs on other monitors are left alone.
     /// </summary>
-    /// <returns>True when there was a dialog to hide.</returns>
-    public bool HideOver(IEnumerable<Window> windows)
+    public void HideOver(IEnumerable<Window> windows)
     {
-        List<IntPtr> dialogs = FindDialogs().Where(IsWindowVisible).ToList();
+        // A dialog shows itself more than once while it opens. An already hidden one is
+        // asked again, so that the request can be waiting when that happens.
+        List<IntPtr> dialogs = FindDialogs().Where(dialog => IsWindowVisible(dialog) || HasHidden(dialog)).ToList();
         if (dialogs.Count == 0)
-            return false;
+            return;
 
         HashSet<IntPtr> monitors = windows
             .Select(window => MonitorOf(new WindowInteropHelper(window).Handle))
             .ToHashSet();
 
-        bool found = false;
         foreach (IntPtr dialog in dialogs.Where(dialog => monitors.Contains(MonitorOf(dialog))))
         {
             // Async, because the plain call waits for the dialog's process, and a hung
             // one would leave the blackout unable to come down.
             ShowWindowAsync(dialog, SW_HIDE);
             _hidden.Add(dialog);
-            found = true;
         }
-
-        return found;
     }
+
+    /// <summary>True when <paramref name="hwnd"/> is a dialog this instance has hidden and not yet restored.</summary>
+    public bool HasHidden(IntPtr hwnd) => _hidden.Contains(hwnd);
 
     /// <summary>Shows the dialogs that were hidden and are still open, without giving them focus.</summary>
     public void Restore()
     {
-        if (_hidden.Count == 0)
-            return;
-
-        foreach (IntPtr dialog in FindDialogs().Where(_hidden.Contains))
+        // Not looked up again: showing a dialog reorders the windows, and a search
+        // running meanwhile can skip one. The call just fails for a dialog that is gone.
+        foreach (IntPtr dialog in _hidden)
             ShowWindowAsync(dialog, SW_SHOWNA);
 
         _hidden.Clear();
