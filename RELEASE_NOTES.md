@@ -11,6 +11,9 @@
   logon, so the hotkey also works while an elevated program or game has focus.
 - Fixed: other always-on-top windows, such as overlays that keep re-asserting
   themselves, could draw over the blackout. The blackout now stays on top of them.
+- Fixed: Windows' own dialogs, such as the firewall asking whether an app may use
+  the network, lit up on top of the blackout and took the keyboard. They are now
+  hidden while the monitor is blanked and come back, unanswered, afterwards.
 - The release zip holds WPF's native libraries beside `OLEDSaver.exe` instead of
   extracting them to `%TEMP%` at first launch. Keep all the files together.
 - The log splits each blackout's timing into its steps, to pin down a slow one.

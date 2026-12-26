@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using OLEDSaver.Helpers;
@@ -107,6 +108,8 @@ public sealed class BlackoutController : IDisposable
 
     /// <summary>Keeps the overlays above other topmost windows while the blackout is up.</summary>
     private ZOrderChangeHook? _zOrderHook;
+
+    private readonly SystemDialogHider _systemDialogs = new();
 
     private IntPtr _previousForegroundWindow;
     private bool _mouseSinkRegistered;
@@ -364,8 +367,9 @@ public sealed class BlackoutController : IDisposable
         _dismissEvaluator.Disarm();
         UnregisterMouseSink();
         ApplyDisplayRequest(false);
+        _systemDialogs.Restore();
 
-        NativeInterop.RestoreForegroundWindow(_previousForegroundWindow);
+        NativeInterop.BringToForeground(_previousForegroundWindow);
         _previousForegroundWindow = IntPtr.Zero;
 
         ActiveChanged?.Invoke(this, false);
@@ -404,12 +408,18 @@ public sealed class BlackoutController : IDisposable
 
     /// <summary>
     /// Puts every overlay back above other topmost windows, changing neither
-    /// position, size nor focus.
+    /// position nor size, and hides system dialogs on the covered monitors.
     /// </summary>
     private void RaiseOverlays()
     {
         foreach (BlackoutWindow window in _windows)
             NativeInterop.RaiseAboveTopmostWindows(window);
+
+        // Windows draws its system dialogs above every topmost window, so they cannot
+        // be covered. One that opens also takes the keyboard, and the key pressed to
+        // wake the screen would answer a question nobody has seen.
+        if (_systemDialogs.HideOver(_windows))
+            NativeInterop.BringToForeground(new WindowInteropHelper(_windows[0]).Handle);
     }
 
     private void ReleaseZOrderHook()
@@ -681,5 +691,6 @@ public sealed class BlackoutController : IDisposable
         UnregisterMouseSink();
         ApplyDisplayRequest(false);
         CloseAllWindows();
+        _systemDialogs.Restore();
     }
 }
