@@ -416,9 +416,10 @@ public sealed class BlackoutController : IDisposable
             NativeInterop.RaiseAboveTopmostWindows(window);
 
         // Windows draws its system dialogs above every topmost window, so they cannot
-        // be covered. One that opens also takes the keyboard, and the key pressed to
-        // wake the screen would answer a question nobody has seen.
-        if (_systemDialogs.HideOver(_windows))
+        // be covered. One can take the keyboard even while hidden, and the key pressed
+        // to wake the screen would answer a question nobody has seen.
+        _systemDialogs.HideOver(_windows);
+        if (_systemDialogs.HasHidden(NativeInterop.GetCurrentForegroundWindow()))
             NativeInterop.BringToForeground(new WindowInteropHelper(_windows[0]).Handle);
     }
 

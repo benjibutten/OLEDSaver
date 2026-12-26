@@ -32,6 +32,10 @@ public static class NativeInterop
 
     private const int SW_RESTORE = 9;
 
+    private const uint WM_NULL = 0x0000;
+    private const uint SMTO_ABORTIFHUNG = 0x0002;
+    private const uint ResponseTimeoutMs = 100;
+
     private const int GWL_STYLE = -16;
     private const int WS_MAXIMIZE = 0x01000000;
 
@@ -66,6 +70,10 @@ public static class NativeInterop
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessageTimeoutW(
+        IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeoutMs, out IntPtr result);
 
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();
@@ -251,8 +259,9 @@ public static class NativeInterop
 
     /// <summary>
     /// Gives a window the foreground and the keyboard, un-minimizing it if needed.
-    /// Works while another application has the foreground. Does nothing for a hidden
-    /// window.
+    /// Does nothing for a hidden window. Windows may refuse while the foreground belongs
+    /// to an application that is not responding, or to one running as administrator when
+    /// this process is not.
     /// </summary>
     public static void BringToForeground(IntPtr targetHwnd)
     {
@@ -265,10 +274,14 @@ public static class NativeInterop
         uint targetThreadId = GetWindowThreadProcessId(targetHwnd, out _);
 
         // Attaching to the other threads' input queues is what makes
-        // SetForegroundWindow succeed from a background app.
-        if (currentThreadId != foregroundThreadId)
+        // SetForegroundWindow succeed from a background app. Attached threads also wait
+        // for each other, so one that is not responding would hang this one with it.
+        bool attachForeground = currentThreadId != foregroundThreadId && IsResponding(currentForeground);
+        bool attachTarget = currentThreadId != targetThreadId && IsResponding(targetHwnd);
+
+        if (attachForeground)
             AttachThreadInput(currentThreadId, foregroundThreadId, true);
-        if (currentThreadId != targetThreadId)
+        if (attachTarget)
             AttachThreadInput(currentThreadId, targetThreadId, true);
 
         // SW_RESTORE restores a *maximized* window to its normal size just as
@@ -281,11 +294,14 @@ public static class NativeInterop
         BringWindowToTop(targetHwnd);
         SetForegroundWindow(targetHwnd);
 
-        if (currentThreadId != foregroundThreadId)
+        if (attachForeground)
             AttachThreadInput(currentThreadId, foregroundThreadId, false);
-        if (currentThreadId != targetThreadId)
+        if (attachTarget)
             AttachThreadInput(currentThreadId, targetThreadId, false);
     }
+
+    private static bool IsResponding(IntPtr hwnd) =>
+        SendMessageTimeoutW(hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, ResponseTimeoutMs, out _) != IntPtr.Zero;
 
     public static void ForceForeground(Window window)
     {

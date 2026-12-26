@@ -117,7 +117,8 @@ under **Power**.
 dialogs, such as the firewall asking whether an app may use the network, above
 every other window, where a blackout cannot cover them. OLED Saver hides one that
 opens on a blanked monitor and shows it again, unanswered, when the blackout ends.
-Dialogs on monitors that are not blanked are left alone.
+Dialogs on monitors that are not blanked are left alone. A UAC prompt still lights
+up: Windows puts it on a desktop of its own, out of reach of other programs.
 
 **Notifications still light up.** A toast that arrives while the screen is black
 will draw itself on top. Windows' focus assist / do-not-disturb is the tool for
